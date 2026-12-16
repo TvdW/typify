@@ -1197,9 +1197,10 @@ impl TypeSpace {
                 .iter()
                 .find(|(int_format, _, _, _, _)| int_format == format)
         {
-            let valid_min = min.is_none() || min.map(|fmin| fmin.ge(imin)).unwrap_or(false);
-            let valid_max = max.is_none() || max.map(|fmax| fmax.le(imax)).unwrap_or(false);
-            if multiple.is_none() && valid_min && valid_max {
+            let valid_min = min.is_none_or(|min| *imin <= min && min <= *imax);
+            let valid_max = max.is_none_or(|max| *imin <= max && max <= *imax);
+            let valid_range = min.zip(max).is_none_or(|(min, max)| min <= max);
+            if multiple.is_none() && valid_min && valid_max && valid_range {
                 // If there's a default value and it's either not a number
                 // or outside of the range for this format, return an
                 // error.
@@ -1220,10 +1221,10 @@ impl TypeSpace {
                 }
             }
 
-            if min.is_none() {
+            if min.is_none() && max.is_none_or(|max| *imin <= max) {
                 min = Some(*imin);
             }
-            if max.is_none() {
+            if max.is_none() && min.is_none_or(|min| min <= *imax) {
                 max = Some(*imax);
             }
         }
@@ -2302,6 +2303,24 @@ mod tests {
             TypeSpace::default().add_root_schema(schema),
             Err(Error::InvalidSchema { .. })
         ));
+    }
+
+    #[test]
+    fn test_format_incompatible_with_integer_bounds() {
+        for (format, bound, value, expected) in [
+            ("uint8", "minimum", 1000, "i64"),
+            ("int8", "maximum", -1000, "i64"),
+            ("uint8", "minimum", 10, "u8"),
+        ] {
+            let schema = serde_json::from_value(json!({
+                "type": "integer", "format": format, (bound): value
+            }))
+            .unwrap();
+            let mut type_space = TypeSpace::default();
+            let id = type_space.add_type(&schema).unwrap();
+            let typespace = type_space.to_typespace().unwrap();
+            assert_eq!(typespace.get_type(&id).name(), expected);
+        }
     }
 
     #[test]
