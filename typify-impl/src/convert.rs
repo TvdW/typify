@@ -1100,15 +1100,15 @@ impl TypeSpace {
         let (mut min, mut max, multiple) = if let Some(validation) = validation {
             let min = match (&validation.minimum, &validation.exclusive_minimum) {
                 (None, None) => None,
-                (None, Some(value)) => Some(value + 1.0),
+                (None, Some(value)) => Some(value.floor() + 1.0),
                 (Some(value), None) => Some(*value),
-                (Some(min), Some(emin)) => Some(min.max(emin + 1.0)),
+                (Some(min), Some(emin)) => Some(min.max(emin.floor() + 1.0)),
             };
             let max = match (&validation.maximum, &validation.exclusive_maximum) {
                 (None, None) => None,
-                (None, Some(value)) => Some(value - 1.0),
+                (None, Some(value)) => Some(value.ceil() - 1.0),
                 (Some(value), None) => Some(*value),
-                (Some(max), Some(emax)) => Some(max.min(emax - 1.0)),
+                (Some(max), Some(emax)) => Some(max.min(emax.ceil() - 1.0)),
             };
             (min, max, validation.multiple_of)
         } else {
@@ -2291,6 +2291,24 @@ mod tests {
         }
 
         validate_output::<Bar>();
+    }
+
+    #[test]
+    fn test_fractional_exclusive_integer_bounds() {
+        for default in [5, 6, 7] {
+            let schema = serde_json::from_value(json!({
+                "type": "integer", "exclusiveMinimum": 5.1, "exclusiveMaximum": 6.5, "default": default
+            }))
+            .unwrap();
+            let result = TypeSpace::default().add_type(&schema);
+            match default {
+                6 => assert!(result.is_ok(), "{result:?}"),
+                _ => assert!(
+                    matches!(result, Err(Error::InvalidValue)),
+                    "{default}: {result:?}"
+                ),
+            }
+        }
     }
 
     #[test]
