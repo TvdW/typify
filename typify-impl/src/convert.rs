@@ -1280,20 +1280,16 @@ impl TypeSpace {
             (None, None) => None,
         };
 
+        let ty = maybe_type.unwrap_or_else(|| {
+            if min.is_some_and(|min| min >= 0.) {
+                "u64".to_string()
+            } else {
+                "i64".to_string()
+            }
+        });
+
         // TODO we should do something with `multiple`
-        if let Some(ty) = maybe_type {
-            Ok((TypeEntry::new_integer(ty), metadata))
-        } else if min.is_some_and(|min| min >= 0.)
-            && max.is_some_and(|max| (i64::MAX as f64..=u64::MAX as f64).contains(&max))
-        {
-            Ok((TypeEntry::new_integer("u64"), metadata))
-        } else {
-            // TODO we could construct a type that itself enforces the various
-            // bounds.
-            // TODO failing that, we should find the type that most tightly
-            // matches these bounds.
-            Ok((TypeEntry::new_integer("i64"), metadata))
-        }
+        Ok((TypeEntry::new_integer(ty), metadata))
     }
 
     fn convert_number<'a>(
@@ -2277,8 +2273,8 @@ mod tests {
     int_test!(NonZeroU64);
 
     #[test]
-    fn test_integer_fallback_at_i64_limit() {
-        for (min, max, expected) in [(2, 100, "i64"), (2, 1u64 << 63, "u64")] {
+    fn test_integer_fallback() {
+        for (min, max, expected) in [(-2, 100, "i64"), (2, 100, "u64"), (2, 1u64 << 63, "u64")] {
             let schema = serde_json::from_value(json!({
                 "type": "integer", "minimum": min, "maximum": max,
             }))
@@ -2308,7 +2304,7 @@ mod tests {
     #[test]
     fn test_format_incompatible_with_integer_bounds() {
         for (format, bound, value, expected) in [
-            ("uint8", "minimum", 1000, "i64"),
+            ("uint8", "minimum", 1000, "u64"),
             ("int8", "maximum", -1000, "i64"),
             ("uint8", "minimum", 10, "u8"),
         ] {
