@@ -469,7 +469,7 @@ impl TypeSpace {
                         break;
                     }
                 }
-                let (type_entry, _) = self.convert_schema(type_name, &new_schema).unwrap();
+                let (type_entry, _) = self.convert_schema(type_name, &new_schema)?;
                 Ok((type_entry, metadata))
             }
 
@@ -1287,6 +1287,22 @@ impl TypeSpace {
                 "i64".to_string()
             }
         });
+
+        // NonZero types share signed/unsigned rows; use their unsigned limits.
+        let (_, _, _, imin, imax) = formats
+            .iter()
+            .rev()
+            .find(|(_, int_ty, nz_ty, _, _)| ty == *int_ty || ty == *nz_ty)
+            .unwrap();
+        if min.is_some_and(|min| min < *imin || min > *imax)
+            || max.is_some_and(|max| max < *imin || max > *imax)
+            || min.zip(max).is_some_and(|(min, max)| min > max)
+        {
+            return Err(Error::InvalidSchema {
+                type_name: metadata.as_ref().and_then(|m| m.title.clone()),
+                reason: "integer bounds do not fit any supported integer type".to_string(),
+            });
+        }
 
         // TODO we should do something with `multiple`
         Ok((TypeEntry::new_integer(ty), metadata))
@@ -2353,6 +2369,27 @@ mod tests {
                 panic!("expected a constrained numeric newtype");
             };
             assert_eq!(typespace.get_type(&newtype.inner()).name(), expected);
+        }
+    }
+
+    #[test]
+    fn test_unsupported_integer_ranges() {
+        for mut schema in [
+            json!({"type": "integer", "minimum": -2, "maximum": 1e20}),
+            json!({"type": "integer", "format": "int8", "minimum": 20, "maximum": 10}),
+            json!({
+                "definitions": {"Base": {"type": "integer"}},
+                "type": "object",
+                "properties": {"n": {"$ref": "#/definitions/Base", "minimum": 2, "maximum": 1e20}}
+            }),
+        ] {
+            schema["title"] = json!("Config");
+            let result =
+                TypeSpace::default().add_root_schema(serde_json::from_value(schema).unwrap());
+            assert!(
+                matches!(result, Err(Error::InvalidSchema { .. })),
+                "{result:?}"
+            );
         }
     }
 
